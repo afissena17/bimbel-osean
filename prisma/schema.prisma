@@ -1,0 +1,257 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// User roles
+enum UserRole {
+  ADMIN
+  CASIS
+}
+
+// Registration status
+enum RegistrationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+// Payment status
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  EXPIRED
+}
+
+// Bimbel types
+enum BimbelType {
+  TNI
+  POLRI
+  KEDINASAN
+}
+
+// User model
+model User {
+  id        String     @id @default(cuid())
+  email     String     @unique
+  password  String
+  name      String
+  role      UserRole   @default(CASIS)
+  phone     String?
+  resetToken String?   @unique
+  resetTokenExpiry DateTime?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  // Relations
+  registration Registration?
+  payments     Payment[]
+  assessmentResults AssessmentResult[]
+
+  @@index([email])
+}
+
+// Bimbel Package model
+model BimbelPackage {
+  id          String     @id @default(cuid())
+  name        String
+  type        BimbelType
+  description String     @db.Text
+  price       Int        // in rupiah
+  durationDays Int
+  startDate   DateTime?
+  endDate     DateTime?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  registrations Registration[]
+  classSchedules ClassSchedule[]
+  materials StudentMaterial[]
+
+  @@index([type])
+}
+
+// Registration model
+model Registration {
+  id            String               @id @default(cuid())
+  userId        String               @unique
+  bimbelPackageId String
+  status        RegistrationStatus   @default(PENDING)
+  
+  // Personal data
+  fullName      String
+  email         String
+  phone         String
+  dateOfBirth   DateTime
+  address       String
+  city          String
+  province      String
+  zipCode       String
+  
+  // Education data
+  currentEducation String  // SMA/SMK/etc
+  educationYear    Int
+  schoolName       String
+  averageScore     Float?
+  
+  // Additional data
+  parentName       String?
+  parentPhone      String?
+  
+  // File uploads (stored as URLs or file paths)
+  idCardUrl        String?
+  reportCardUrl    String?
+  photoUrl         String?
+  
+  registeredAt  DateTime   @default(now())
+  verifiedAt    DateTime?
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bimbelPackage BimbelPackage    @relation(fields: [bimbelPackageId], references: [id])
+  payments      Payment[]
+  materials     StudentMaterial[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([bimbelPackageId])
+}
+
+// Payment model
+model Payment {
+  id              String         @id @default(cuid())
+  registrationId  String
+  userId          String
+  amount          Int            // in rupiah
+  status          PaymentStatus  @default(PENDING)
+  
+  // Midtrans data
+  midtransOrderId String         @unique
+  midtransTransactionId String?
+  snapToken       String?
+  
+  paymentMethod   String?        // VA, e-wallet, etc
+  paymentProof    String?        // URL for manual verification
+  
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  paidAt          DateTime?
+
+  // Relations
+  registration    Registration   @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([registrationId])
+  @@index([userId])
+  @@index([status])
+  @@index([midtransOrderId])
+}
+
+// Class Schedule model
+model ClassSchedule {
+  id              String    @id @default(cuid())
+  bimbelPackageId String
+  
+  title           String    // e.g., "Matematika Dasar"
+  description     String?   @db.Text
+  dayOfWeek       String    // Monday, Tuesday, etc
+  startTime       String    // HH:MM format
+  endTime         String    // HH:MM format
+  instructor      String?   // Nama pengajar
+  location        String?   // Lokasi kelas
+  
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  bimbelPackage   BimbelPackage @relation(fields: [bimbelPackageId], references: [id], onDelete: Cascade)
+
+  @@index([bimbelPackageId])
+  @@index([dayOfWeek])
+}
+
+// Student Materials model
+model StudentMaterial {
+  id              String    @id @default(cuid())
+  bimbelPackageId String
+  registrationId  String?   // null = for all students of this package
+  
+  title           String
+  description     String?   @db.Text
+  materialType    String    // PDF, VIDEO, DOCUMENT, etc
+  fileUrl         String    // URL to the file
+  fileSize        Int?      // in bytes
+  
+  uploadedBy      String?   // Admin ID who uploaded
+  isPublic        Boolean   @default(true)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  bimbelPackage   BimbelPackage @relation(fields: [bimbelPackageId], references: [id], onDelete: Cascade)
+  registration    Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+
+  @@index([bimbelPackageId])
+  @@index([registrationId])
+}
+
+// Admin action log (optional)
+
+// CAT / Tryout System Models
+
+model Tryout {
+  id          String    @id @default(cuid())
+  title       String
+  description String?   @db.Text
+  duration    Int       // in minutes
+  category    String    // e.g., "SKD", "TPA", "PSIKOTES"
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  questions   Question[]
+  results     AssessmentResult[]
+}
+
+model Question {
+  id          String    @id @default(cuid())
+  tryoutId    String
+  text        String    @db.Text
+  options     Json      // Array of strings: ["Option A", "Option B", ...]
+  correctAnswer String  // The correct option string or index
+  points      Int       @default(5)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tryout      Tryout    @relation(fields: [tryoutId], references: [id], onDelete: Cascade)
+
+  @@index([tryoutId])
+}
+
+model AssessmentResult {
+  id          String    @id @default(cuid())
+  tryoutId    String
+  userId      String
+  score       Int
+  answers     Json      // User's answers: { "questionId": "answer" }
+  createdAt   DateTime  @default(now())
+  
+  tryout      Tryout    @relation(fields: [tryoutId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tryoutId])
+  @@index([userId])
+}
